@@ -1,4 +1,4 @@
-"""Build React page data from the consumer's existing Streamlit render functions."""
+"""Build the data and view declarations consumed by the React site."""
 
 from __future__ import annotations
 
@@ -13,13 +13,13 @@ import json
 import os
 from pathlib import Path
 import re
-import runpy
 import sys
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pandas as pd
-import streamlit as st
+from page_sources import page_sources, run_page
+import snapshot_ui as ui
 
 
 RISK_BUTTONS = {"📊 All", "🟢 Low", "🟡 Moderate", "🔴 High", "🚨 Critical"}
@@ -80,7 +80,7 @@ class Snapshot:
                         if callable(target):
                             target()
                         else:
-                            namespace = runpy.run_path(str(self.root / target), run_name="__main__")
+                            namespace = run_page(self.root / target)
                             if self.head_to_head:
                                 self.bind_head_to_head(namespace["hist_df"])
                     return SimpleNamespace(run=render, url_path=page.url_path)
@@ -99,7 +99,7 @@ class Snapshot:
         self.main = []
         self.sidebar = Element(self, [], sidebar=True)
         self.settings = {}
-        base = Element(self, self.main)
+        base = Element(self)
         self.target.set(self.main)
         methods = (
             "altair_chart", "button", "caption", "columns", "container", "dataframe", "date_input",
@@ -115,16 +115,16 @@ class Snapshot:
         zone = f"Etc/GMT{(-offset):+}" if offset else "UTC"
         with ExitStack() as stack:
             for name in methods:
-                stack.enter_context(patch.object(st, name, getattr(base, name)))
+                stack.enter_context(patch.object(ui, name, getattr(base, name), create=True))
             for name, value in {
                 "Page": self.page, "navigation": self.navigation, "sidebar": self.sidebar,
                 "set_page_config": self.settings.update, "stop": self.stop, "rerun": self.stop,
                 "session_state": {}, "context": SimpleNamespace(timezone=zone, timezone_offset=None),
                 "query_params": self.params,
             }.items():
-                stack.enter_context(patch.object(st, name, value))
+                stack.enter_context(patch.object(ui, name, value, create=True))
             try:
-                runpy.run_path(str(self.root / "predictions.py"), run_name="__main__")
+                run_page(self.root / "predictions.py")
             except EndPage:
                 pass
         if self.filtered_download:
@@ -186,13 +186,8 @@ class Snapshot:
     def export(self, routes: list[str]):
         # The graph is immutable for the build. Validate and read input files
         # once across reruns, while returning copies to page renderers.
-        static = Path(st.__file__).parent / "static" / "static" / "media"
-        font = next(static.glob("MaterialSymbols-Rounded.*.woff2"), None)
-        if font:
-            target = self.output / "fonts" / "material-symbols-rounded.woff2"
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(font.read_bytes())
         with ExitStack() as stack:
+            stack.enter_context(page_sources(self.root))
             self.cache_sources(stack)
             if (self.root / "themes.py").is_file() and (self.root / "utils.py").is_file():
                 import utils
@@ -218,7 +213,7 @@ class Snapshot:
         self.render(None)
         catalog, settings = self.catalog[:], dict(self.settings)
         if not catalog:
-            raise RuntimeError("The Streamlit entrypoint did not register any pages. Check the consumer cache.")
+            raise RuntimeError("The consumer did not register any pages. Check its artifact cache.")
         for item in catalog:
             if routes and item["path"] not in routes:
                 continue

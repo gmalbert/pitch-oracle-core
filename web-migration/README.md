@@ -1,16 +1,18 @@
 # Pitch Oracle static sites
 
-The shared React client reads the pages and data exported by each league's
-existing `predictions.py` and pinned Python dependencies. The export runs in
-GitHub Actions after the league's nightly artifact pipeline succeeds. React
-serves page navigation, selection, filtering, chart interaction, and downloads
-from the exported assets.
+The shared React client reads static page and data snapshots. The exporter
+compiles each league's existing page declarations against the snapshot interface.
+It uses the league's pinned data dependencies and runs without Streamlit. GitHub
+Actions exports the snapshots after the nightly artifact pipeline succeeds.
+React handles navigation, selection, filtering, charts, and downloads.
 
-To build a league locally from its prepared artifacts, use the same Python
-environment that runs its Streamlit app and install the frontend dependencies:
+To build a league locally from its prepared artifacts, install its data
+dependencies and the frontend dependencies:
 
 ```sh
 cd web-migration
+python snapshot_requirements.py /path/to/league/requirements.txt > static-requirements.txt
+python -m pip install -r static-requirements.txt 'scikit-learn>=1.7,<2' 'xgboost>=2' 'plotly>=5' 'pyarrow>=18' 'altair>=5,<6' 'matplotlib>=3.8'
 python export_site.py --consumer /path/to/league --output public
 cp headers public/_headers
 npm ci

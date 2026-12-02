@@ -49,8 +49,11 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: shared/web-migration/package-lock.json
-      - name: Install the league's production runtime
-        run: python -m pip install -r league/requirements.txt 'scikit-learn>=1.7,<2' 'xgboost>=2'
+      - name: Install dependencies for the static snapshot
+        run: |
+          python shared/web-migration/snapshot_requirements.py league/requirements.txt > "$RUNNER_TEMP/react-requirements.txt"
+          python -m pip install -r "$RUNNER_TEMP/react-requirements.txt" 'scikit-learn>=1.7,<2' 'xgboost>=2' 'plotly>=5' 'pyarrow>=18' 'altair>=5,<6' 'matplotlib>=3.8'
+          python -c 'from importlib.util import find_spec; assert find_spec("streamlit") is None, "Static build installed Streamlit"'
       - name: Export league pages and copy static response headers
         run: |
           python shared/web-migration/export_site.py --consumer league --output shared/web-migration/public
