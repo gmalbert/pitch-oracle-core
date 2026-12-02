@@ -214,7 +214,7 @@ function Table({ block, filters }) {
       </button>}
     </div>
     <div className="table-frame" data-testid="stDataFrame" tabIndex={0}
-    style={{ maxHeight: Number.isFinite(block.height) ? block.height : 440 }}>
+    style={{ maxHeight: Number.isFinite(block.height) ? block.height : 402 }}>
     <table><thead><tr>{data.columns.map((name, column) => {
       const sorted = sort?.column === column;
       return <th key={column} aria-sort={sorted ? (sort.reverse ? "descending" : "ascending") : "none"}>
