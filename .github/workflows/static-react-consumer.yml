@@ -1,0 +1,79 @@
+name: Build static Pitch Oracle site
+
+on:
+  workflow_call:
+    inputs:
+      frontend_ref:
+        description: Commit of the shared React build sources
+        required: true
+        type: string
+      publish:
+        description: Publish to the configured Cloudflare Worker
+        type: boolean
+        default: false
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Check out league source and refreshed artifacts
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          path: league
+          persist-credentials: false
+          lfs: true
+      - name: Check out shared frontend
+        uses: actions/checkout@v4
+        with:
+          repository: gmalbert/pitch-oracle-core
+          ref: ${{ inputs.frontend_ref }}
+          path: shared
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: league/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: shared/web-migration/package-lock.json
+      - name: Install the league's production runtime
+        run: python -m pip install -r league/requirements.txt
+      - name: Export league pages and copy static response headers
+        run: |
+          python shared/web-migration/export_site.py --consumer league --output shared/web-migration/public
+          cp shared/web-migration/headers shared/web-migration/public/_headers
+      - name: Build React
+        working-directory: shared/web-migration
+        run: |
+          npm ci
+          npm run build
+      - name: Validate Cloudflare asset limits
+        working-directory: shared/web-migration
+        run: npm exec -- wrangler deploy --dry-run
+      - name: Upload static build
+        uses: actions/upload-artifact@v4
+        with:
+          name: pitch-oracle-static-site
+          path: shared/web-migration/dist
+          if-no-files-found: error
+      - name: Deploy the configured league site
+        if: inputs.publish && vars.CLOUDFLARE_WORKER_NAME != ''
+        working-directory: shared/web-migration
+        run: npm exec -- wrangler deploy --name "$SITE_WORKER"
+        env:
+          SITE_WORKER: ${{ vars.CLOUDFLARE_WORKER_NAME }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

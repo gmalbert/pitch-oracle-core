@@ -1,0 +1,12 @@
+/site.json
+  Cache-Control: no-cache
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+/charts/*
+  Cache-Control: public, max-age=31536000, immutable
+/content/*
+  Cache-Control: public, max-age=31536000, immutable
+/downloads/*
+  Cache-Control: public, max-age=31536000, immutable
+/tables/*
+  Cache-Control: public, max-age=31536000, immutable

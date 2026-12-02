@@ -1,0 +1,6 @@
+/node_modules/
+/public/
+/dist/
+/.verification/
+/.wrangler/
+__pycache__/
