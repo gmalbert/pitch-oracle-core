@@ -18,7 +18,7 @@ function routeUrl(route) {
 
 function Icon({ icon }) {
   if (!icon) return null;
-  const material = icon.match(/^:material:(.+):$/);
+  const material = icon.match(/^:material\/([a-z0-9_]+):$/);
   return <span aria-hidden="true" className={material ? "material-symbols-rounded" : undefined}>
     {material ? material[1] : icon}
   </span>;
@@ -118,8 +118,8 @@ function Site({ site }) {
 
   return <div className="app" data-testid="stAppViewContainer" data-theme={night ? "night" : "day"}>
     <header className="toolbar" data-testid="stHeader">
-      <button aria-label={open ? "Close sidebar" : "Open sidebar"} aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Icon icon={open ? ":material/left_panel_close:" : ":material/left_panel_open:"} />
+      <button type="button" aria-label={open ? "Close sidebar" : "Open sidebar"} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="sidebar-toggle-icon" aria-hidden="true" />
       </button>
     </header>
     {open && <aside className="sidebar" data-testid="stSidebar">

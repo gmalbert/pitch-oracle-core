@@ -39,7 +39,34 @@ body { margin: 0; min-width: 320px; }
   padding-inline: 1rem;
   pointer-events: none;
 }
-.toolbar button { pointer-events: auto; padding: .28rem; display: grid; place-items: center; background: var(--pitch-page); }
+.toolbar button { pointer-events: auto; width: 2.25rem; height: 2.25rem; padding: 0; display: grid; place-items: center; background: var(--pitch-page); }
+.sidebar-toggle-icon {
+  position: relative;
+  width: 18px;
+  height: 14px;
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+}
+.sidebar-toggle-icon::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 4px;
+  border-left: 1px solid currentColor;
+}
+.sidebar-toggle-icon::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 8px;
+  width: 4px;
+  height: 4px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-50%) rotate(-45deg);
+}
+.toolbar button[aria-expanded="true"] .sidebar-toggle-icon::after {
+  transform: translateY(-50%) rotate(135deg);
+}
 .sidebar {
   position: sticky;
   align-self: flex-start;
