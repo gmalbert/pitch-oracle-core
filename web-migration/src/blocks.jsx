@@ -48,22 +48,45 @@ function Choice({ control, choose }) {
 function Filter({ block, value, setFilter }) {
   const id = useId();
   const update = (event) => setFilter(block.id, event.target.value);
-  if (block.type === "multi") return <fieldset className="choice inline">
-    <legend>{block.label}</legend>
-    {block.options.map((option, index) => {
-      const item = block.values[index];
-      const checked = value.includes(item);
-      return <label key={index}><input type="checkbox" checked={checked}
-        onChange={() => setFilter(block.id, checked ? value.filter((entry) => entry !== item) : [...value, item])} />
-        {option}</label>;
-    })}
-  </fieldset>;
+  if (block.type === "multi") return <MultiSelect block={block} value={value} onChange={(items) => setFilter(block.id, items)} />;
   if (block.type === "select") return <label className="field" htmlFor={id}>{block.label}
     <select id={id} value={value} onChange={update}>{block.options.map((option) => <option key={option}>{option}</option>)}</select>
   </label>;
   return <label className="field" htmlFor={id}>{block.label}
     <input id={id} type={block.type} value={value} min={block.min} max={block.max} onChange={update} />
   </label>;
+}
+
+function MultiSelect({ block, value, onChange }) {
+  const [search, setSearch] = useState("");
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const active = block.values.filter((item) => value.includes(item));
+  return <div className="multi field" onBlur={(event) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+  }}>
+    <label htmlFor={id}>{block.label}</label>
+    <div className="multi-input">
+      {active.map((item) => <button type="button" key={item} aria-label={`Remove ${item}`}
+        onClick={() => onChange(value.filter((entry) => entry !== item))}>
+        {block.options[block.values.indexOf(item)]} ×
+      </button>)}
+      <input id={id} value={search} onFocus={() => setOpen(true)}
+        placeholder={active.length === 0 ? "Choose options" : undefined}
+        onChange={(event) => setSearch(event.target.value)} />
+      <button type="button" aria-label="Show options" aria-expanded={open} onClick={() => setOpen(!open)}>⌄</button>
+    </div>
+    {open && <ul className="multi-options">
+      {block.options.map((option, index) => option.toLowerCase().includes(search.toLowerCase()) &&
+        !active.includes(block.values[index]) && <li key={index}>
+          <button type="button" onClick={() => {
+            onChange([...value, block.values[index]]);
+            setSearch("");
+            setOpen(false);
+          }}>{option}</button>
+        </li>)}
+    </ul>}
+  </div>;
 }
 
 function cellText(value, options) {
@@ -117,6 +140,22 @@ function useJson(url) {
     return () => { active = false; };
   }, [url]);
   return [loaded?.url === url ? loaded.data : null, error];
+}
+
+function Countdown({ block }) {
+  const [fixtures] = useJson(block.url);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, []);
+  const upcoming = fixtures?.map((fixture) => ({ ...fixture, remaining: Date.parse(fixture.kickoff) - now }))
+    .filter(({ remaining }) => remaining > 0).sort((first, second) => first.remaining - second.remaining)[0];
+  if (!upcoming) return null;
+  const minutes = Math.floor(upcoming.remaining / 60_000);
+  return <div className="message info">⏱️ Next: <strong>{upcoming.home} vs {upcoming.away}</strong><br />
+    {Math.floor(minutes / 1440)}d {Math.floor(minutes / 60) % 24}h {minutes % 60}m
+  </div>;
 }
 
 function styleObject(properties) {
@@ -222,16 +261,78 @@ function Tabs({ items, props }) {
   </div>;
 }
 
+function HeadToHead({ block }) {
+  const { teams, data: url } = block.configuration;
+  const [first, setFirst] = useState(teams[0]);
+  const [second, setSecond] = useState(teams[1]);
+  const [selected, setSelected] = useState(null);
+  const [data, error] = useJson(url);
+  const options = teams.filter((team) => team !== first);
+  const other = options.includes(second) ? second : options[0];
+  const compare = (event) => { event.preventDefault(); setSelected([first, other]); };
+  const rows = data && selected ? data.rows.filter((row) =>
+    selected.includes(row[1]) && selected.includes(row[4])).slice(0, 10) : [];
+  const counts = { [selected?.[0]]: 0, [selected?.[1]]: 0, Draws: 0 };
+  for (const row of rows) counts[row[5] === "D" ? "Draws" : row[row[5] === "H" ? 1 : 4]]++;
+  return <>
+    <form onSubmit={compare}>
+      <div className="columns" style={{ "--columns": "minmax(0,1fr) minmax(0,1fr)" }}>
+        <label className="field">Team 1<select value={first} onChange={(event) => {
+          setFirst(event.target.value);
+          setSelected(null);
+        }}>{teams.map((team) => <option key={team}>{team}</option>)}</select></label>
+        <label className="field">Team 2<select value={other} onChange={(event) => {
+          setSecond(event.target.value);
+          setSelected(null);
+        }}>{options.map((team) => <option key={team}>{team}</option>)}</select></label>
+      </div>
+      <button type="submit" disabled={!data || !other}>{block.label}</button>
+    </form>
+    {error && <p role="alert">{error}</p>}
+    {selected && (rows.length ? <>
+      <div className="columns" style={{ "--columns": "repeat(3,minmax(0,1fr))" }}>
+        {[[`${selected[0]} Wins`, counts[selected[0]]], ["Draws", counts.Draws], [`${selected[1]} Wins`, counts[selected[1]]]]
+          .map(([label, count]) => <div key={label} data-testid="stMetric">
+            <div data-testid="stMetricLabel">{label}</div><div data-testid="stMetricValue">{count}</div>
+          </div>)}
+      </div>
+      <div className="table-frame"><table><thead><tr>{data.columns.map((column) => <th key={column}>{column}</th>)}</tr></thead>
+        <tbody>{rows.map((row, index) => <tr key={index}>{row.map((cell, column) =>
+          <td key={column}>{column === 0 ? String(cell).slice(0, 10) : cell}</td>)}</tr>)}</tbody>
+      </table></div>
+    </> : <p className="message info">No recorded meetings between {selected[0]} and {selected[1]}.</p>)}
+  </>;
+}
+
+function FilteredContent({ block, props }) {
+  const [data] = useJson(block.data.table);
+  if (!data) return null;
+  const rows = filteredRows(data, block.data.bindings, props.filters);
+  if (block.kind === "raw-summary") {
+    const teams = new Set(rows.map(({ row }) => row[data.columns.indexOf("HomeTeam")]));
+    return <Markdown text={`**${rows.length.toLocaleString()} matches** · ${teams.size} teams`} />;
+  }
+  const home = data.columns.indexOf("HomeTeam");
+  const away = data.columns.indexOf("AwayTeam");
+  return <details open={block.expanded || undefined}><summary>{block.label}</summary>
+    <Blocks items={block.items.filter((item) => item.kind !== "caption" ||
+      rows.some(({ row }) => item.text.startsWith(`**${row[home]} vs ${row[away]}:**`)))} {...props} />
+  </details>;
+}
+
 function Block({ block, props }) {
   const children = () => <Blocks items={block.items} {...props} />;
+  if (block.data) return <FilteredContent block={block} props={props} />;
   switch (block.kind) {
     case "style": return <style>{block.text}</style>;
     case "title": return <h1>{block.text}</h1>;
     case "header": return <h3>{block.text}</h3>;
+    case "countdown": return <Countdown block={block} />;
     case "caption": return <Markdown caption text={block.text} />;
     case "markdown": return <Markdown text={block.text} html={block.html} bindings={block.bindings} filters={props.filters} />;
     case "code": return <pre>{block.text}</pre>;
     case "raw-summary": return <Markdown text={block.text} />;
+    case "head-to-head": return <HeadToHead block={block} />;
     case "message": return <div className={`message ${block.level}`} role={block.level === "error" ? "alert" : undefined}><Markdown text={block.text} /></div>;
     case "divider": return <hr />;
     case "expander": return <details open={block.expanded || undefined}><summary>{block.label}</summary>{children()}</details>;

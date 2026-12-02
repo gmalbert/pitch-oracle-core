@@ -29,6 +29,11 @@ class EndPage(Exception):
     """Stop rendering after a consumer displays its normal empty state."""
 
 
+class Countdown:
+    def __init__(self, fixtures):
+        self.fixtures = fixtures
+
+
 def scalar(value):
     return value.isoformat() if isinstance(value, date) else str(value)
 
@@ -75,7 +80,9 @@ class Snapshot:
                         if callable(target):
                             target()
                         else:
-                            runpy.run_path(str(self.root / target), run_name="__main__")
+                            namespace = runpy.run_path(str(self.root / target), run_name="__main__")
+                            if self.head_to_head:
+                                self.bind_head_to_head(namespace["hist_df"])
                     return SimpleNamespace(run=render, url_path=page.url_path)
         return SimpleNamespace(run=lambda: None, url_path="")
 
@@ -84,6 +91,8 @@ class Snapshot:
         self.choices = choices
         self.controls = []
         self.filters = []
+        self.filtered_download = None
+        self.head_to_head = {}
         self.params = dict(query or {})
         if (self.root / "themes.py").is_file():
             self.params.update(hour="0" if night else "12", browser_hour="0" if night else "12")
@@ -118,8 +127,28 @@ class Snapshot:
                 runpy.run_path(str(self.root / "predictions.py"), run_name="__main__")
             except EndPage:
                 pass
+        if self.filtered_download:
+            self.bind_filtered_content(self.main, self.filtered_download)
         return {"main": self.main, "sidebar": self.sidebar.items,
                 "query": {key: value for key, value in self.params.items() if key not in {"hour", "browser_hour"}}}
+
+    @classmethod
+    def bind_filtered_content(cls, items, source):
+        for block in items:
+            if block["kind"] == "raw-summary" or (
+                block["kind"] == "expander" and "Match Commentary" in block["label"]
+            ):
+                block["data"] = source
+            cls.bind_filtered_content(block.get("items", []), source)
+
+    def bind_head_to_head(self, matches):
+        columns = {
+            "MatchDate": "Date", "HomeTeam": "HomeTeam", "FullTimeHomeGoals": "HG",
+            "FullTimeAwayGoals": "AG", "AwayTeam": "AwayTeam", "FullTimeResult": "FTR",
+        }
+        frame = matches.reindex(columns=columns).sort_values("MatchDate", ascending=False).rename(columns=columns)
+        table = {"columns": list(frame.columns), "rows": json.loads(frame.to_json(orient="values", date_format="iso"))}
+        self.head_to_head["data"] = self.data(table, "tables")
 
     @staticmethod
     def stop():
@@ -159,6 +188,10 @@ class Snapshot:
         # once across reruns, while returning copies to page renderers.
         with ExitStack() as stack:
             self.cache_sources(stack)
+            if (self.root / "themes.py").is_file() and (self.root / "utils.py").is_file():
+                import utils
+                if hasattr(utils, "next_match_countdown"):
+                    stack.enter_context(patch.object(utils, "next_match_countdown", Countdown))
             self.export_pages(routes)
 
     @staticmethod
@@ -270,7 +303,19 @@ class Element:
         self.emit("message", level=level, text=str(text))
 
     def info(self, text, **_):
-        self.message("info", text)
+        if isinstance(text, Countdown):
+            fixtures = text.fixtures
+            if fixtures is not None and not fixtures.empty:
+                dates = pd.to_datetime(fixtures["Date"], errors="coerce", utc=True)
+                times = fixtures.get("Time", pd.Series(index=fixtures.index, dtype=str)).fillna("")
+                kickoff = pd.to_datetime(dates.dt.strftime("%Y-%m-%d").fillna("") + " " + times.astype(str),
+                                         errors="coerce", utc=True, format="mixed").fillna(dates)
+                records = pd.DataFrame({"kickoff": kickoff, "home": fixtures["HomeTeam"], "away": fixtures["AwayTeam"]})
+                self.emit("countdown", url=self.app.data(json.loads(records.dropna().to_json(
+                    orient="records", date_format="iso"
+                ))))
+        else:
+            self.message("info", text)
 
     def warning(self, text, **_):
         self.message("warning", text)
@@ -319,6 +364,11 @@ class Element:
         return options[selected] if selected is not None else None
 
     def selectbox(self, label, options, index=0, format_func=str, *, key=None, disabled=False, help=None, **_):
+        if key in {"h2h_t1", "h2h_t2"}:
+            values = list(options)
+            if key == "h2h_t1":
+                self.app.head_to_head["teams"] = values
+            return values[index]
         mode = {"Season": "raw-season", "Team": "raw-team", "Result": "raw-result"}.get(label)
         if self.app.route == "raw_data" and not self.sidebar and mode:
             values = list(options)
@@ -343,6 +393,9 @@ class Element:
             return False
         if label == "Fetch latest Odds-API.io prices":
             self.emit("refresh", label="Reload published odds and predictions")
+            return False
+        if label == "🔍 Analyse H2H" and self.app.head_to_head:
+            self.emit("head-to-head", configuration=self.app.head_to_head, label=label)
             return False
         prior_risk = any(
             control["label"] in RISK_BUTTONS and control["selected"] == 1 for control in self.app.controls
@@ -468,8 +521,10 @@ class Element:
             columns = rows.pop(0) if rows else []
             bindings = self.table_filters(columns)
             if bindings:
+                table = self.app.data({"columns": columns, "rows": rows}, "tables")
+                self.app.filtered_download = {"table": table, "bindings": bindings}
                 self.emit("download", label=label, name=file_name, bindings=bindings,
-                          table=self.app.data({"columns": columns, "rows": rows}, "tables"))
+                          table=table)
                 return False
         url = self.app.asset(data, Path(file_name).suffix, "downloads")
         self.emit("download", label=label, url=url, name=file_name, mime=mime)

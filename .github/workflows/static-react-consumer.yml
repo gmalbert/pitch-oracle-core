@@ -50,7 +50,7 @@ jobs:
           cache: npm
           cache-dependency-path: shared/web-migration/package-lock.json
       - name: Install the league's production runtime
-        run: python -m pip install -r league/requirements.txt
+        run: python -m pip install -r league/requirements.txt 'scikit-learn>=1.7,<2' 'xgboost>=2'
       - name: Export league pages and copy static response headers
         run: |
           python shared/web-migration/export_site.py --consumer league --output shared/web-migration/public
