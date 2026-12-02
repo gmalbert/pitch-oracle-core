@@ -363,7 +363,11 @@ function Block({ block, props }) {
     case "head-to-head": return <HeadToHead block={block} />;
     case "message": return <div className={`message ${block.level}`} role={block.level === "error" ? "alert" : undefined}><Markdown text={block.text} /></div>;
     case "divider": return <hr />;
-    case "expander": return <details open={block.expanded || undefined}><summary>{block.label}</summary>{children()}</details>;
+    case "expander": {
+      // Older published snapshots still include the retired odds refresh.
+      if (block.items.some((item) => item.kind === "refresh")) return null;
+      return <details open={block.expanded || undefined}><summary>{block.label}</summary>{children()}</details>;
+    }
     case "container": return <div className={block.border ? "bordered" : undefined}>{children()}</div>;
     case "column": return <div className="column">{children()}</div>;
     case "columns": return <div className="columns" style={{ "--columns": block.sizes.map((size) => `minmax(0,${size}fr)`).join(" "), alignItems: block.alignment }}>{children()}</div>;
@@ -375,7 +379,7 @@ function Block({ block, props }) {
     case "choice": return <Choice control={block.control} choices={props.choices} choose={props.choose} />;
     case "filter": return <Filter block={block} value={props.filters[block.id] ?? props.query.get(block.query) ?? block.value} setFilter={props.setFilter} />;
     case "theme": return <button type="button" onClick={props.toggleTheme}>{block.label}</button>;
-    case "refresh": return <button type="button" onClick={() => window.location.reload()}>{block.label}</button>;
+    case "refresh": return null;
     case "image": return <figure data-testid="stImage"><img src={block.url} alt={block.alt} width={block.width ?? undefined} />
       {block.caption && <figcaption>{block.caption}</figcaption>}</figure>;
     case "table": return <Table block={block} filters={props.filters} />;

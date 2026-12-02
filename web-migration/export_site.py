@@ -334,6 +334,8 @@ class Element:
         self.emit("divider")
 
     def expander(self, label, expanded=False, *, icon=None, **_):
+        if label == "Refresh odds and predictions":
+            return Element(self.app, [])
         return self.group("expander", label=label, expanded=expanded, icon=icon)
 
     def container(self, *, border=False, **_):
@@ -393,7 +395,6 @@ class Element:
             self.emit("theme", label=label)
             return False
         if label == "Fetch latest Odds-API.io prices":
-            self.emit("refresh", label="Reload published odds and predictions")
             return False
         if label == "🔍 Analyse H2H" and self.app.head_to_head:
             self.emit("head-to-head", configuration=self.app.head_to_head, label=label)
