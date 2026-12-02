@@ -1,4 +1,9 @@
-@import url("https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded&family=Source+Sans+3:wght@400;500;600;700&display=swap");
+@font-face {
+  font-family: "Material Symbols Rounded";
+  src: url("/fonts/material-symbols-rounded.woff2") format("woff2");
+  font-style: normal;
+  font-display: block;
+}
 
 :root {
   --pitch-text: #31333f;
@@ -12,7 +17,7 @@
   --pitch-card: #f8fafc;
   --pitch-card-border: #e5eaf0;
   --pitch-active-bg: #e6e9ee;
-  font-family: "Source Sans 3", sans-serif;
+  font-family: "Source Sans 3 Variable", sans-serif;
   font-size: 16px;
   line-height: 1.6;
   color: var(--pitch-text);
@@ -120,6 +125,13 @@ img { max-width: 100%; height: auto; object-fit: contain; }
 .tabs button { border: 0; border-radius: 0; white-space: nowrap; }
 .tabs button[aria-selected=true] { border-bottom: .15rem solid var(--pitch-primary); color: var(--pitch-primary); }
 .table-frame { overflow: auto; border: 1px solid var(--pitch-border); border-radius: .5rem; margin: .3rem 0 1rem; }
+.table-container { position: relative; }
+.table-container:fullscreen { background: var(--pitch-page); padding: 1rem; }
+.table-container:fullscreen .table-frame { max-height: calc(100dvh - 2rem) !important; }
+.table-tools { position: absolute; right: .3rem; top: .2rem; z-index: 1; display: flex; align-items: center; gap: .15rem; background: var(--pitch-page); border: 1px solid var(--pitch-border); border-radius: .35rem; opacity: 0; }
+.table-container:hover .table-tools, .table-container:focus-within .table-tools, .table-container:fullscreen .table-tools { opacity: 1; }
+.table-tools button { border: 0; padding: .2rem; display: grid; place-items: center; }
+.table-tools input { width: 9rem; border: 0; padding-inline: .35rem; background: var(--pitch-sidebar); }
 table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: .875rem; }
 table td, table th { border-bottom: 1px solid var(--pitch-border); border-right: 1px solid var(--pitch-border); padding: .24rem .57rem; white-space: nowrap; }
 table th { position: sticky; top: 0; background: var(--pitch-sidebar); text-align: left; }

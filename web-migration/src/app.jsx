@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import "@fontsource-variable/source-sans-3";
 import { Blocks } from "./blocks.jsx";
 import { readJson } from "./data.js";
 import "./style.css";
@@ -95,6 +96,7 @@ function Site({ site }) {
   const visible = page?.route === route.path ? page.value : null;
   const blockProps = {
     query,
+    choices,
     filters: { ...(query.has("fixture") ? { "Search fixture, model, revision, result, or score": query.get("fixture") } : {}), ...filters },
     setFilter: (key, value) => setFilters((previous) => ({ ...previous, [key]: value })),
     choose: (control, value) => setChoices((previous) => {

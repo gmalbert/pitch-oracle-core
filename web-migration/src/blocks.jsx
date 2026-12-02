@@ -22,17 +22,19 @@ function Markdown({ text, html, caption = false, bindings = [], filters }) {
     dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(rendered, { ADD_TAGS: ["style"], FORCE_BODY: true }) }} />;
 }
 
-function Choice({ control, choose }) {
+function Choice({ control, choices, choose }) {
   const id = useId();
-  const { label, options, style, selected, disabled, help } = control;
+  const { label, options, style, disabled, help } = control;
+  const requested = choices[control.id];
+  const selected = requested != null && options[requested] != null ? requested : control.selected;
   const select = (index) => choose(control, index);
   if (style === "button") return <button type="button" title={help} disabled={disabled} onClick={() => select(1)}>{label}</button>;
   if (style === "slider" || style === "select") return <label className="field" htmlFor={id} title={help}>
     {label}
     {style === "slider" ? <><output>{options[selected]}</output>
-      <input id={id} type="range" min="0" max={options.length - 1} value={selected ?? 0} disabled={disabled}
+      <input id={id} aria-label={label} type="range" min="0" max={options.length - 1} value={selected ?? 0} disabled={disabled}
         onChange={(event) => select(Number(event.target.value))} /></> :
-      <select id={id} value={selected ?? ""} disabled={disabled} onChange={(event) => select(Number(event.target.value))}>
+      <select id={id} aria-label={label} value={selected ?? ""} disabled={disabled} onChange={(event) => select(Number(event.target.value))}>
         {selected == null && <option value="">Choose an option</option>}
         {options.map((option, index) => <option key={index} value={index}>{option}</option>)}
       </select>}
@@ -163,12 +165,30 @@ function styleObject(properties) {
     [key.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()), value]));
 }
 
+function saveTable(columns, rows, filename) {
+  const csvField = (value) => {
+    const text = String(value ?? "");
+    return /[",\r\n]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
+  };
+  const csv = [columns, ...rows].map((row) => row.map(csvField).join(",")).join("\n") + "\n";
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function Table({ block, filters }) {
   const [data, error] = useJson(block.url);
   const [sort, setSort] = useState(null);
+  const [search, setSearch] = useState("");
+  const [searching, setSearching] = useState(false);
+  const frame = useRef(null);
   if (error) return <p role="alert">{error}</p>;
   if (!data) return <p role="status">Loading table…</p>;
-  const rows = filteredRows(data, block.bindings, filters);
+  const rows = filteredRows(data, block.bindings, filters).filter(({ row }) => !search ||
+    row.some((cell) => String(cell ?? "").toLowerCase().includes(search.toLowerCase())));
   if (sort) rows.sort((a, b) => {
     const left = a.row[sort.column];
     const right = b.row[sort.column];
@@ -176,7 +196,24 @@ function Table({ block, filters }) {
       ? left - right : String(left ?? "").localeCompare(String(right ?? ""), undefined, { numeric: true });
     return sort.reverse ? -comparison : comparison;
   });
-  return <div className="table-frame" data-testid="stDataFrame" tabIndex={0}
+  return <div className="table-container" ref={frame}>
+    <div className="table-tools">
+      {searching && <input type="search" aria-label="Search table" placeholder="Search table" value={search}
+        autoFocus onChange={(event) => setSearch(event.target.value)} />}
+      <button type="button" title="Search table" aria-label="Search table" aria-expanded={searching} onClick={() => {
+        if (searching) setSearch("");
+        setSearching(!searching);
+      }}><span aria-hidden="true" className="material-symbols-rounded">search</span></button>
+      <button type="button" title="Download table" aria-label="Download table"
+        onClick={() => saveTable(data.columns, rows.map(({ row }) => row), "table.csv")}>
+        <span aria-hidden="true" className="material-symbols-rounded">download</span>
+      </button>
+      {document.fullscreenEnabled && <button type="button" title="Expand table" aria-label="Expand table"
+        onClick={() => (document.fullscreenElement ? document.exitFullscreen() : frame.current.requestFullscreen()).catch(() => {})}>
+        <span aria-hidden="true" className="material-symbols-rounded">fullscreen</span>
+      </button>}
+    </div>
+    <div className="table-frame" data-testid="stDataFrame" tabIndex={0}
     style={{ maxHeight: Number.isFinite(block.height) ? block.height : 440 }}>
     <table><thead><tr>{data.columns.map((name, column) => {
       const sorted = sort?.column === column;
@@ -198,6 +235,7 @@ function Table({ block, filters }) {
         </td>;
       })}</tr>)}</tbody>
     </table>
+    </div>
   </div>;
 }
 
@@ -205,18 +243,8 @@ function Download({ block, filters }) {
   if (!block.bindings) return <a className="button" href={block.url} download={block.name}>{block.label}</a>;
   async function save() {
     const table = await readJson(block.table);
-    const csvField = (value) => {
-      const text = String(value ?? "");
-      return /[",\r\n]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
-    };
     const rows = filteredRows(table, block.bindings, filters).map(({ row }) => row);
-    const csv = [table.columns, ...rows].map((row) => row.map(csvField).join(",")).join("\n") + "\n";
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = block.name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    saveTable(table.columns, rows, block.name);
   }
   return <button type="button" onClick={save}>{block.label}</button>;
 }
@@ -344,7 +372,7 @@ function Block({ block, props }) {
       <div data-testid="stMetricValue">{block.value}</div>{block.delta != null && <div>{block.delta}</div>}</div>;
     case "range": return <label className="field">{block.label}<input type="range" min={block.min} max={block.max}
       step={block.step} value={block.value} disabled /></label>;
-    case "choice": return <Choice control={block.control} choose={props.choose} />;
+    case "choice": return <Choice control={block.control} choices={props.choices} choose={props.choose} />;
     case "filter": return <Filter block={block} value={props.filters[block.id] ?? props.query.get(block.query) ?? block.value} setFilter={props.setFilter} />;
     case "theme": return <button type="button" onClick={props.toggleTheme}>{block.label}</button>;
     case "refresh": return <button type="button" onClick={() => window.location.reload()}>{block.label}</button>;

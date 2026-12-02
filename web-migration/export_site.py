@@ -186,6 +186,12 @@ class Snapshot:
     def export(self, routes: list[str]):
         # The graph is immutable for the build. Validate and read input files
         # once across reruns, while returning copies to page renderers.
+        static = Path(st.__file__).parent / "static" / "static" / "media"
+        font = next(static.glob("MaterialSymbols-Rounded.*.woff2"), None)
+        if font:
+            target = self.output / "fonts" / "material-symbols-rounded.woff2"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(font.read_bytes())
         with ExitStack() as stack:
             self.cache_sources(stack)
             if (self.root / "themes.py").is_file() and (self.root / "utils.py").is_file():
