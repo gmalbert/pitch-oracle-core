@@ -1,9 +1,9 @@
 """
 bzzoiro_football_api.py
 -----------------------
-Client for the Bzzoiro Sports Data API (https://sports.bzzoiro.com/api/).
+Client for the Bzzoiro Sports Data API (https://sports.bzzoiro.com/api/v2/).
 
-Free, unlimited, no rate limits.
+Football API access requires a token and is subject to the provider's current quota.
 Auth: Authorization: Token <BZZOIRO_KEY>
 
 Key public functions
@@ -47,7 +47,7 @@ from pitch_oracle_core.leagues import get_league_config
 load_dotenv()
 
 # ── Constants ──────────────────────────────────────────────────────────────────
-_BASE = "https://sports.bzzoiro.com/api"
+_BASE = "https://sports.bzzoiro.com/api/v2"
 _IMG_BASE = "https://sports.bzzoiro.com/img"
 _CACHE_DIR = Path("cache/bzzoiro")
 
@@ -215,14 +215,16 @@ def _get_all_pages(endpoint: str, params: dict | None = None) -> list:
     """Fetch all pages of a paginated endpoint and return flat results list."""
     params = dict(params or {})
     results: list = []
-    page = 1
+    offset = 0
+    limit = int(params.pop("limit", 200))
     while True:
-        params["page"] = page
-        data = _get(endpoint, params)
-        results.extend(data.get("results", []))
-        if not data.get("next"):
+        page_params = {**params, "limit": limit, "offset": offset}
+        data = _get(endpoint, page_params)
+        page_results = data.get("results", [])
+        results.extend(page_results)
+        if not data.get("next") or not page_results:
             break
-        page += 1
+        offset += len(page_results)
     return results
 
 
@@ -263,9 +265,9 @@ def get_events(league: LeagueConfig | str = 'epl', date_from=None, date_to=None,
     cached = _load_cached(_cache_path(cache_key), _TTL["events"])
     if cached is not None:
         return cached
-    params = {"league": league_id, "date_from": d_from, "date_to": d_to, "tz": "Europe/London"}
+    params = {"league_id": league_id, "date_from": d_from, "date_to": d_to}
     if status:
-        params["status"] = status
+        params["status"] = {"notstarted": "upcoming", "inprogress": "live"}.get(status, status)
     results = _get_all_pages("events", params)
     _save_cache(_cache_path(cache_key), results)
     return results
@@ -285,7 +287,7 @@ def get_pl_events(
     ----------
     date_from : YYYY-MM-DD (default: today)
     date_to   : YYYY-MM-DD (default: today + 7 days)
-    status    : notstarted, inprogress, finished, etc. (optional)
+    status    : upcoming, live, finished, etc. (optional; legacy values are translated)
     """
     return get_events('epl', date_from, date_to, status)
     league_id = get_pl_league_id()
@@ -297,11 +299,9 @@ def get_pl_events(
     if cached is not None:
         return cached
 
-    params = {"league": league_id, "date_from": d_from, "date_to": d_to}
+    params = {"league_id": league_id, "date_from": d_from, "date_to": d_to}
     if status:
-        params["status"] = status
-    # Use Europe/London for UK-local date boundaries
-    params["tz"] = "Europe/London"
+        params["status"] = {"notstarted": "upcoming", "inprogress": "live"}.get(status, status)
 
     results = _get_all_pages("events", params)
     _save_cache(_cache_path(cache_key), results)
@@ -320,6 +320,19 @@ def get_event_detail(event_id: int) -> dict:
         return cached
 
     data = _get(f"events/{event_id}")
+    odds_data = _get(f"events/{event_id}/odds")
+    odds = odds_data.get("odds", {})
+    # Preserve the legacy detail fields consumed by the league repositories.
+    data.update({
+        "odds_home": odds.get("home_win"),
+        "odds_draw": odds.get("draw"),
+        "odds_away": odds.get("away_win"),
+        "odds_over_15": odds.get("over_15_goals"),
+        "odds_over_25": odds.get("over_25_goals"),
+        "odds_over_35": odds.get("over_35_goals"),
+        "odds_btts_yes": odds.get("btts_yes"),
+        "odds_btts_no": odds.get("btts_no"),
+    })
     _save_cache(_cache_path(cache_key), data)
     return data
 
@@ -329,10 +342,10 @@ def get_event_detail(event_id: int) -> dict:
 def get_live_matches() -> list[dict]:
     """Return currently live PL matches (no disk cache — always fresh)."""
     league_id = get_pl_league_id()
-    results = _get_all_pages("live")
+    results = _get_all_pages("events/live")
     return [
         m for m in results
-        if (m.get("league") or {}).get("id") == league_id
+        if (m.get("league") or {}).get("id", m.get("league_id")) == league_id
     ]
 
 
@@ -362,14 +375,14 @@ def get_pl_predictions(
     if cached is not None:
         return cached
 
-    params: dict = {"league": league_id, "tz": "Europe/London"}
+    params: dict = {"league_id": league_id}
     if date_from or date_to:
         if date_from:
             params["date_from"] = date_from
         if date_to:
             params["date_to"] = date_to
-    else:
-        params["upcoming"] = str(upcoming_only).lower()
+    elif upcoming_only:
+        params["status"] = "upcoming"
 
     results = _get_all_pages("predictions", params)
     _save_cache(_cache_path(cache_key), results)
@@ -386,7 +399,7 @@ def get_pl_teams() -> list[dict]:
     if cached is not None:
         return cached
 
-    results = _get_all_pages("teams", {"league": league_id})
+    results = _get_all_pages("teams", {"league_id": league_id})
     _save_cache(_cache_path(cache_key), results)
     return results
 
