@@ -110,6 +110,17 @@ jobs:
       - name: Build and validate cache manifest
         run: python -m build_cache_manifest
 
+      # Freeze the semantic JSON payloads the React site serves. Consumers
+      # without an exporter (no scripts/export_static_site.py) skip both
+      # steps, so this stays a no-op for the rest of the family.
+      - name: Export static site snapshots
+        if: hashFiles('scripts/export_static_site.py') != ''
+        run: python scripts/export_static_site.py
+
+      - name: Verify static snapshot catalog
+        if: hashFiles('scripts/export_static_site.py') != ''
+        run: python scripts/verify_static_site.py
+
       - name: Run consumer tests
         run: python -m pytest -q
 
@@ -119,7 +130,14 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data_files models precomputed
-          git diff --cached --quiet || git commit -m "chore: refresh precomputed prediction cache"
+          if [ -d web/public/data ]; then git add web/public/data; fi
+          if git diff --cached --quiet; then
+            echo "No artifact changes to commit"
+          elif git diff --cached --quiet -- web/public/data; then
+            git commit -m "chore: refresh precomputed prediction cache [CI Skip]"
+          else
+            git commit -m "chore: refresh precomputed prediction cache and site snapshots"
+          fi
           for attempt in 1 2 3 4 5; do
             if git push; then
               exit 0
