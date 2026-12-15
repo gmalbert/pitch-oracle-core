@@ -33,6 +33,11 @@ on:
         description: "League-specific upcoming prediction cache command"
         required: true
         type: string
+      disable_weather:
+        description: "Set to 1 to skip kickoff-forecast enrichment during precompute"
+        required: false
+        default: "1"
+        type: string
     secrets:
       FD_API_KEY:
         description: "football-data.org X-Auth-Token"
@@ -56,7 +61,7 @@ jobs:
     timeout-minutes: 60
     env:
       PITCH_ORACLE_LEAGUE: ${{ inputs.league_key }}
-      PITCH_ORACLE_DISABLE_WEATHER: "1"
+      PITCH_ORACLE_DISABLE_WEATHER: ${{ inputs.disable_weather }}
       FD_API_KEY: ${{ secrets.FD_API_KEY }}
       BZZOIRO_KEY: ${{ secrets.BZZOIRO_KEY }}
       SPORTS_API_KEY: ${{ secrets.SPORTS_API_KEY }}
